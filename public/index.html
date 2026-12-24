@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#16161a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<title>Claude Remote</title>
+<style>
+:root {
+  --bg:#16161a; --panel:#1f1f25; --panel2:#282830; --line:#34343e; --text:#e8e6e1; --dim:#9a988f;
+  --accent:#d97757; --accent-text:#1a1009; --ok:#5cb87a; --bad:#e5645f; --warn:#e0b050; --user:#2d3a52;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg:#f7f6f2; --panel:#fff; --panel2:#efede7; --line:#dcd9d0; --text:#1d1c1a; --dim:#6f6c64; --user:#dfe8f7; --accent-text:#fff; }
+}
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html,body { height:100%; margin:0; }
+body { background:var(--bg); color:var(--text); font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overscroll-behavior:none; }
+button,input,textarea,select { font:inherit; color:inherit; }
+button { cursor:pointer; border:1px solid var(--line); background:var(--panel2); border-radius:10px; padding:10px 14px; min-height:44px; }
+button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-text); font-weight:600; }
+button.danger { color:var(--bad); }
+button.ghost { background:none; border-color:transparent; }
+button:disabled { opacity:.5; }
+input[type=text],input[type=password],textarea,select { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-height:44px; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.view { display:none; height:100dvh; flex-direction:column; max-width:860px; margin:0 auto; }
+.view.on { display:flex; }
+header { display:flex; align-items:center; gap:8px; padding:calc(8px + env(safe-area-inset-top)) 12px 8px; border-bottom:1px solid var(--line); background:var(--bg); }
+header h1 { font-size:17px; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+header .subt { font-size:12px; color:var(--dim); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; direction:rtl; text-align:left; }
+.grow { flex:1; min-width:0; }
+.scroll { flex:1; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:12px; }
+.dim { color:var(--dim); } .small { font-size:13px; } .mono { font-family:var(--mono); }
+
+/* login */
+#login { justify-content:center; padding:24px; gap:12px; }
+#login h1 { font-size:22px; margin:0 0 4px; }
+.err { color:var(--bad); min-height:1.5em; font-size:14px; }
+
+/* home */
+.tabs { display:flex; gap:8px; padding:8px 12px 0; }
+.tabs button { flex:1; }
+.tabs button.on { border-color:var(--accent); color:var(--accent); }
+.item { display:block; width:100%; text-align:left; padding:12px; margin:0 0 8px; background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+.item .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item .p { font-size:12px; color:var(--dim); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--dim); margin-top:6px; }
+.badge.running { color:var(--accent); border-color:var(--accent); }
+.badge.ask { color:var(--warn); border-color:var(--warn); }
+.badge.closed { color:var(--bad); }
+.bar { padding:10px 12px calc(10px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); }
+.bar button { width:100%; }
+.empty { text-align:center; color:var(--dim); padding:40px 16px; }
+
+/* chat */
+#msgs { display:flex; flex-direction:column; gap:10px; }
+.msg { max-width:100%; overflow-wrap:anywhere; }
+.msg.user { align-self:flex-end; background:var(--user); padding:8px 12px; border-radius:14px 14px 4px 14px; white-space:pre-wrap; max-width:88%; }
+.msg.assistant > :first-child { margin-top:0; } .msg.assistant > :last-child { margin-bottom:0; }
+.msg.assistant p { margin:.5em 0; } .msg.assistant h3,.msg.assistant h4 { margin:.8em 0 .3em; font-size:1.05em; }
+.msg.assistant ul,.msg.assistant ol { margin:.4em 0; padding-left:1.4em; }
+.msg a { color:var(--accent); }
+.sub { margin-left:14px; padding-left:10px; border-left:2px solid var(--line); }
+code { font-family:var(--mono); font-size:.88em; background:var(--panel2); padding:1px 5px; border-radius:5px; }
+pre { font-family:var(--mono); font-size:13px; line-height:1.45; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; margin:.5em 0; overflow-x:auto; white-space:pre; max-height:340px; overflow-y:auto; }
+pre code { background:none; padding:0; font-size:inherit; }
+pre.wrap { white-space:pre-wrap; overflow-wrap:anywhere; }
+.tblwrap { overflow-x:auto; } table { border-collapse:collapse; font-size:14px; margin:.5em 0; } th,td { border:1px solid var(--line); padding:4px 8px; text-align:left; }
+details { background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+details > summary { padding:8px 12px; cursor:pointer; font-size:14px; display:flex; gap:8px; align-items:center; min-height:40px; list-style:none; }
+details > summary::-webkit-details-marker { display:none; }
+details > summary .n { font-weight:600; flex:none; }
+details > summary .b { color:var(--dim); font-family:var(--mono); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; min-width:0; }
+details > summary .s { flex:none; font-size:12px; color:var(--dim); }
+details.failed > summary .s { color:var(--bad); } details.okay > summary .s { color:var(--ok); }
+details .body { padding:0 10px 10px; }
+details.think > summary { color:var(--dim); font-style:italic; }
+details.think .body { white-space:pre-wrap; color:var(--dim); font-size:14px; }
+.add { color:var(--ok); } .del { color:var(--bad); }
+.note { text-align:center; font-size:12px; color:var(--dim); }
+.note.error { color:var(--bad); text-align:left; white-space:pre-wrap; background:var(--panel); border:1px solid var(--bad); border-radius:10px; padding:8px 10px; font-size:13px; }
+.perm { border:1px solid var(--warn); border-radius:12px; padding:12px; background:var(--panel); }
+.perm.done { border-color:var(--line); opacity:.75; }
+.perm .ttl { font-weight:600; margin-bottom:6px; }
+.perm .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.perm .btns button { flex:1 1 auto; }
+.q { margin:10px 0; } .q .chip { font-size:12px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+.opts { display:flex; flex-direction:column; gap:6px; margin:6px 0; }
+.opts button { text-align:left; } .opts button.on { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 18%, var(--panel2)); }
+.opts .d { display:block; font-size:13px; color:var(--dim); }
+.live::after { content:"▍"; color:var(--accent); animation:blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity:0; } }
+@media (prefers-reduced-motion: reduce) { .live::after { animation:none; } }
+
+#composer { border-top:1px solid var(--line); padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--bg); }
+#composer .row { display:flex; gap:8px; align-items:flex-end; }
+#composer textarea { resize:none; max-height:40dvh; }
+#composer button { flex:none; min-width:44px; padding:10px; }
+#thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+#thumbs img { width:52px; height:52px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
+#slash { display:flex; gap:6px; overflow-x:auto; margin-bottom:6px; }
+#slash button { min-height:36px; padding:4px 10px; font-family:var(--mono); font-size:13px; flex:none; }
+#conn { display:none; background:var(--warn); color:#1a1009; text-align:center; font-size:13px; padding:2px; }
+#conn.on { display:block; }
+.dot { width:10px; height:10px; border-radius:50%; background:var(--dim); flex:none; }
+.dot.running { background:var(--accent); animation:pulse 1.2s ease-in-out infinite; } .dot.closed { background:var(--bad); } .dot.idle { background:var(--ok); }
+@keyframes pulse { 50% { opacity:.35; } }
+
+/* sheet */
+#sheet { position:fixed; inset:0; background:rgba(0,0,0,.5); display:none; align-items:flex-end; justify-content:center; z-index:10; }
+#sheet.on { display:flex; }
+#sheet .box { background:var(--bg); width:100%; max-width:860px; max-height:88dvh; border-radius:16px 16px 0 0; display:flex; flex-direction:column; padding-bottom:env(safe-area-inset-bottom); }
+#sheet .head { display:flex; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); }
+#sheet .head b { flex:1; }
+#sheet .content { overflow-y:auto; padding:12px; display:flex; flex-direction:column; gap:10px; }
+.dir { display:flex; width:100%; text-align:left; gap:8px; padding:10px 12px; border-radius:8px; border:none; background:none; border-bottom:1px solid var(--line); border-radius:0; font-family:var(--mono); font-size:14px; overflow-wrap:anywhere; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chips button { min-height:36px; padding:4px 10px; font-size:13px; font-family:var(--mono); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.seg { display:flex; flex-wrap:wrap; gap:6px; } .seg button { flex:1 1 auto; min-height:40px; padding:6px 10px; font-size:14px; } .seg button.on { border-color:var(--accent); color:var(--accent); }
+label { font-size:13px; color:var(--dim); display:block; margin-bottom:4px; }
+</style>
+</head>
+<body>
+
+<div id="login" class="view">
+  <h1>Claude Remote</h1>
+  <div class="dim">Enter the password from the server's <span class="mono">.password</span> file.</div>
+  <form id="loginForm">
+    <input type="password" id="pw" autocomplete="current-password" aria-label="Password" placeholder="Password" required>
+    <div class="err" id="loginErr" role="alert"></div>
+    <button class="primary" style="width:100%">Sign in</button>
+  </form>
+</div>
+
+<div id="home" class="view">
+  <header><h1>Claude Remote</h1><button class="ghost" id="logout">Sign out</button></header>
+  <div class="tabs" role="tablist">
+    <button id="tabLive" class="on" role="tab">Active</button>
+    <button id="tabHist" role="tab">History</button>
+  </div>
+  <div class="scroll" id="list"></div>
+  <div class="bar"><button class="primary" id="newBtn">New session</button></div>
+</div>
+
+<div id="chat" class="view">
+  <header>
+    <button class="ghost" id="back" aria-label="Back to sessions">‹</button>
+    <div class="grow"><h1 id="cTitle"></h1><div class="subt" id="cCwd"></div></div>
+    <span class="dot" id="cDot" aria-hidden="true"></span>
+    <button class="ghost" id="cMenu" aria-label="Session settings">⋯</button>
+  </header>
+  <div id="conn" role="status">Reconnecting…</div>
+  <div class="scroll" id="msgScroll"><div id="msgs" aria-live="polite"></div></div>
+  <div id="composer">
+    <div id="slash"></div>
+    <div id="thumbs"></div>
+    <div class="row">
+      <button id="attach" aria-label="Attach image">＋</button>
+      <input type="file" id="file" accept="image/*" multiple hidden>
+      <textarea id="input" rows="1" placeholder="Message Claude…" aria-label="Message"></textarea>
+      <button id="stop" class="danger" hidden aria-label="Stop">■</button>
+      <button id="sendBtn" class="primary" aria-label="Send">↑</button>
+    </div>
+  </div>
+</div>
+
+<div id="sheet"><div class="box" role="dialog" aria-modal="true">
+  <div class="head"><b id="sheetTitle"></b><button class="ghost" id="sheetClose" aria-label="Close">✕</button></div>
+  <div class="content" id="sheetBody"></div>
+</div></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+/** Element builder. Text is always set via textContent, never innerHTML. */
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  return e;
+}
+const MODE_LABEL = { default: 'Ask first', acceptEdits: 'Auto-accept edits', plan: 'Plan only', auto: 'Auto', bypassPermissions: 'Bypass all (risky)' };
+
+// ---------- markdown (escape first, then format: safe by construction) ----------
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function inline(s) {
+  const codes = [];
+  s = esc(s).replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[\s(])\*([^*\s][^*\n]*)\*(?=[\s).,!?:;]|$)/g, '$1<i>$2</i>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${codes[i]}</code>`);
+}
+function md(src) {
+  const lines = String(src).replace(/\r/g, '').split('\n');
+  let out = '', para = [], i = 0;
+  const flush = () => { if (para.length) { out += `<p>${para.map(inline).join('<br>')}</p>`; para = []; } };
+  const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  while (i < lines.length) {
+    const l = lines[i];
+    if (/^\s*```/.test(l)) {
+      flush();
+      const buf = [];
+      for (i++; i < lines.length && !/^\s*```/.test(lines[i]); i++) buf.push(lines[i]);
+      i++;
+      out += `<pre><code>${esc(buf.join('\n'))}</code></pre>`;
+    } else if (/^#{1,6}\s/.test(l)) {
+      flush();
+      const n = l.match(/^#+/)[0].length;
+      out += `<h${n < 3 ? 3 : 4}>${inline(l.replace(/^#+\s*/, ''))}</h${n < 3 ? 3 : 4}>`;
+      i++;
+    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(l)) {
+      flush();
+      const ol = /^\s*\d/.test(l);
+      out += ol ? '<ol>' : '<ul>';
+      for (; i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]); i++) out += `<li>${inline(lines[i].replace(/^\s*([-*+]|\d+[.)])\s+/, ''))}</li>`;
+      out += ol ? '</ol>' : '</ul>';
+    } else if (/^\s*\|.*\|\s*$/.test(l)) {
+      flush();
+      const rows = [];
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) rows.push(lines[i]);
+      const body = rows.filter((r) => !/^[\s|:-]+$/.test(r));
+      out += '<div class="tblwrap"><table>' + body.map((r, n) => '<tr>' + cells(r).map((c) => (n ? `<td>${inline(c)}</td>` : `<th>${inline(c)}</th>`)).join('') + '</tr>').join('') + '</table></div>';
+    } else if (!l.trim()) { flush(); i++; }
+    else { para.push(l); i++; }
+  }
+  flush();
+  return out;
+}
+const mdEl = (cls, text) => { const e = h('div', { class: cls }); e.innerHTML = md(text); return e; };
+
+// ---------- state ----------
+let ws = null, authedOk = false, sessions = [], cur = null, lastSeq = 0, metaInfo = {}, tab = 'live';
+let toolEls = new Map(), permEls = new Map(), liveEl = null, liveBuf = '', liveThink = null, images = [];
+let pendingRaf = 0;
+
+async function api(path, opts) {
+  const r = await fetch(path, { credentials: 'same-origin', ...opts });
+  if (r.status === 401 && path !== '/api/login') { showLogin(); throw new Error('Not signed in'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Request failed');
+  return j;
+}
+function show(id) { for (const v of document.querySelectorAll('.view')) v.classList.toggle('on', v.id === id); }
+function showLogin() { authedOk = false; ws?.close(); show('login'); $('pw').focus(); }
+
+// ---------- websocket ----------
+function wsSend(o) { if (ws?.readyState === 1) ws.send(JSON.stringify(o)); else toast('Not connected. Retrying…'); }
+function connect() {
+  if (!authedOk || (ws && ws.readyState < 2)) return;
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  ws.onopen = () => { $('conn').classList.remove('on'); if (cur) wsSend({ t: 'open', id: cur, after: lastSeq }); };
+  ws.onclose = () => { if (!authedOk) return; $('conn').classList.add('on'); setTimeout(connect, 1500); };
+  ws.onmessage = (e) => onMsg(JSON.parse(e.data));
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
+
+function onMsg(m) {
+  if (m.t === 'sessions') {
+    sessions = m.list;
+    const asks = sessions.reduce((n, s) => n + s.pending, 0);
+    document.title = (asks ? `(${asks}) ` : '') + 'Claude Remote';
+    if (tab === 'live') renderList();
+    updateHeader();
+  } else if (m.t === 'created') location.hash = '#/s/' + m.id;
+  else if (m.t === 'gone') { if (m.id === cur) location.hash = '#/'; }
+  else if (m.t === 'error') toast(m.text);
+  else if (m.id !== cur) return;
+  else if (m.t === 'meta') { metaInfo = m; updateHeader(); }
+  else if (m.t === 'history') {
+    if (m.reset) resetChat();
+    for (const ev of m.events) renderEv(ev);
+    dropLive();
+    if (m.live?.thinking) addLive('thinking', m.live.thinking);
+    if (m.live?.text) addLive('text', m.live.text);
+    scrollDown(true);
+  } else if (m.t === 'ev') { const stick = nearBottom(); renderEv(m.ev); if (stick) scrollDown(); }
+  else if (m.t === 'live') { const stick = nearBottom(); addLive(m.kind, m.text); if (stick) scrollDown(); }
+}
+
+// ---------- chat rendering ----------
+const sc = () => $('msgScroll');
+const nearBottom = () => sc().scrollHeight - sc().scrollTop - sc().clientHeight < 120;
+const scrollDown = (force) => { requestAnimationFrame(() => { sc().scrollTop = sc().scrollHeight; }); };
+function resetChat() { $('msgs').replaceChildren(); toolEls = new Map(); permEls = new Map(); lastSeq = 0; dropLive(); }
+function dropLive() { liveEl?.remove(); liveEl = null; liveBuf = ''; liveThink?.remove(); liveThink = null; }
+function addLive(kind, text) {
+  if (kind === 'thinking') {
+    if (!liveThink) { liveThink = h('details', { class: 'think' }, h('summary', {}, 'Thinking…'), h('div', { class: 'body' })); $('msgs').append(liveThink); }
+    liveThink.lastChild.append(text);
+    return;
+  }
+  if (!liveEl) { liveEl = h('div', { class: 'msg assistant live' }); $('msgs').append(liveEl); }
+  liveBuf += text;
+  if (!pendingRaf) pendingRaf = requestAnimationFrame(() => { pendingRaf = 0; if (liveEl) liveEl.innerHTML = md(liveBuf); });
+}
+const brief = (i) => { i = i || {}; return String(i.command || i.file_path || i.pattern || i.description || i.url || i.query || i.skill || i.prompt || '').split('\n')[0].slice(0, 200); };
+const clip = (s, n = 6000) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n) + `\n… (${s.length - n} more chars)` : s; };
+function diffEl(oldS, newS) {
+  const pre = h('pre', {});
+  for (const l of clip(oldS, 3000).split('\n')) pre.append(h('span', { class: 'del' }, '- ' + l + '\n'));
+  for (const l of clip(newS, 3000).split('\n')) pre.append(h('span', { class: 'add' }, '+ ' + l + '\n'));
+  return pre;
+}
+function inputEl(name, i) {
+  i = i || {};
+  if (name === 'Bash' && i.command) return h('pre', { class: 'wrap' }, i.command);
+  if (name === 'Edit' && i.file_path) return h('div', {}, h('div', { class: 'small mono dim' }, i.file_path), diffEl(i.old_string, i.new_string));
+  if (name === 'Write' && i.file_path) return h('div', {}, h('div', { class: 'small mono dim' }, i.file_path), h('pre', {}, clip(i.content)));
+  if (name === 'ExitPlanMode' && i.plan) return mdEl('msg assistant', i.plan);
+  return h('pre', { class: 'wrap' }, clip(JSON.stringify(i, null, 2)));
+}
+function renderEv(ev) {
+  if (ev.seq) { if (ev.seq <= lastSeq) return; lastSeq = ev.seq; }
+  const sub = ev.sub ? ' sub' : '';
+  let el;
+  switch (ev.k) {
+    case 'user': el = h('div', { class: 'msg user' + sub }, ev.text); break;
+    case 'text': if (!ev.sub) { liveEl?.remove(); liveEl = null; liveBuf = ''; } el = mdEl('msg assistant' + sub, ev.text); break;
+    case 'thinking':
+      if (!ev.sub) { liveThink?.remove(); liveThink = null; }
+      el = h('details', { class: 'think' + sub }, h('summary', {}, 'Thought'), h('div', { class: 'body' }, ev.text));
+      break;
+    case 'tool':
+      el = h('details', { class: 'tool' + sub },
+        h('summary', {}, h('span', { class: 'n' }, ev.name), h('span', { class: 'b' }, brief(ev.input)), h('span', { class: 's' }, '…')),
+        h('div', { class: 'body' }, inputEl(ev.name, ev.input)));
+      toolEls.set(ev.id, el);
+      break;
+    case 'tool_result': {
+      const t = toolEls.get(ev.id);
+      const pre = h('pre', {}, ev.content || '(no output)');
+      if (!t) { el = pre; break; }
+      t.classList.add(ev.is_error ? 'failed' : 'okay');
+      t.querySelector('.s').textContent = ev.is_error ? 'failed' : 'done';
+      t.querySelector('.body').append(pre);
+      return;
+    }
+    case 'perm': el = permCard(ev); permEls.set(ev.reqId, el); if (document.hidden) navigator.vibrate?.(200); break;
+    case 'perm_done': {
+      const p = permEls.get(ev.reqId);
+      if (p) {
+        p.classList.add('done');
+        p.querySelector('.btns')?.remove();
+        p.querySelector('.qs')?.remove();
+        p.append(h('div', { class: 'small dim' }, ev.aborted ? 'Cancelled' : ev.allow ? (ev.always ? 'Always allowed' : 'Allowed') : 'Denied'));
+      }
+      return;
+    }
+    case 'result':
+      el = h('div', { class: 'note' + (ev.error ? ' error' : '') },
+        ev.error ? 'Stopped: ' + ev.error : `Done · ${(ev.ms / 1000).toFixed(1)}s${ev.cost ? ` · $${ev.cost.toFixed(3)}` : ''}`);
+      break;
+    case 'note': el = h('div', { class: 'note' }, ev.text); break;
+    case 'error': el = h('div', { class: 'note error' }, ev.text); break;
+    default: return;
+  }
+  // Keep streaming bubbles at the bottom.
+  const anchor = liveThink || liveEl;
+  if (anchor) $('msgs').insertBefore(el, anchor); else $('msgs').append(el);
+}
+function permCard(ev) {
+  const answer = (o) => wsSend({ t: 'perm', id: cur, reqId: ev.reqId, ...o });
+  const card = h('div', { class: 'perm' }, h('div', { class: 'ttl' }, ev.title || `Claude wants to use ${ev.tool}`));
+  if (ev.desc) card.append(h('div', { class: 'small dim' }, ev.desc));
+  if (ev.tool === 'AskUserQuestion' && Array.isArray(ev.input?.questions)) {
+    const picks = ev.input.questions.map(() => new Set());
+    const others = [];
+    const qs = h('div', { class: 'qs' });
+    ev.input.questions.forEach((q, qi) => {
+      const opts = h('div', { class: 'opts' });
+      for (const o of q.options || []) {
+        const b = h('button', { 'aria-pressed': 'false', onclick: () => {
+          if (!q.multiSelect) { picks[qi].clear(); for (const x of opts.children) { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); } }
+          const on = !picks[qi].has(o.label);
+          picks[qi][on ? 'add' : 'delete'](o.label);
+          b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+        } }, o.label, o.description ? h('span', { class: 'd' }, o.description) : null);
+        opts.append(b);
+      }
+      const other = h('input', { type: 'text', placeholder: 'Or type your own answer', 'aria-label': 'Other answer' });
+      others.push(other);
+      qs.append(h('div', { class: 'q' }, h('div', { class: 'chip' }, q.header || ''), h('div', {}, q.question), opts, other));
+    });
+    card.append(qs, h('div', { class: 'btns' },
+      h('button', { class: 'primary', onclick: () => {
+        const answers = {};
+        ev.input.questions.forEach((q, qi) => { answers[q.question] = others[qi].value.trim() || [...picks[qi]].join(', '); });
+        if (Object.values(answers).some((a) => !a)) return toast('Answer every question first');
+        answer({ allow: true, answers });
+      } }, 'Submit answers'),
+      h('button', { onclick: () => answer({ allow: false, message: 'The user skipped the question.' }) }, 'Skip')));
+    return card;
+  }
+  card.append(inputEl(ev.tool, ev.input));
+  if (ev.reason) card.append(h('div', { class: 'small dim' }, ev.reason));
+  card.append(h('div', { class: 'btns' },
+    h('button', { class: 'primary', onclick: () => answer({ allow: true }) }, 'Allow'),
+    ev.canAlways ? h('button', { onclick: () => answer({ allow: true, always: true }) }, 'Always allow') : null,
+    h('button', { class: 'danger', onclick: () => answer({ allow: false }) }, 'Deny'),
+    h('button', { onclick: () => { const msg = prompt('Tell Claude what to do instead:'); if (msg !== null) answer({ allow: false, message: msg }); } }, 'Deny with note')));
+  return card;
+}
+function updateHeader() {
+  const s = sessions.find((x) => x.id === cur);
+  if (!cur) return;
+  $('cTitle').textContent = s?.title || metaInfo.title || 'Session';
+  $('cCwd').textContent = '\u200e' + (s?.cwd || metaInfo.cwd || '');
+  $('cDot').className = 'dot ' + (s?.state || '');
+  $('stop').hidden = s?.state !== 'running';
+}
+
+// ---------- composer ----------
+const input = $('input');
+function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, innerHeight * 0.4) + 'px'; }
+function renderSlash() {
+  const v = input.value;
+  const box = $('slash');
+  box.replaceChildren();
+  if (!/^\/\S*$/.test(v)) return;
+  for (const c of (metaInfo.commands || []).filter((c) => ('/' + c).startsWith(v)).slice(0, 30)) {
+    box.append(h('button', { onclick: () => { input.value = '/' + c + ' '; renderSlash(); input.focus(); } }, '/' + c));
+  }
+}
+input.addEventListener('input', () => { grow(); renderSlash(); });
+input.addEventListener('keydown', (e) => {
+  // Desktop: Enter sends. Touch keyboards: Enter makes a new line, the button sends.
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); doSend(); }
+});
+function doSend() {
+  const text = input.value.trim();
+  if (!text && !images.length) return;
+  if (ws?.readyState !== 1) return toast('Not connected. Retrying…');
+  wsSend({ t: 'send', id: cur, text, images: images.map(({ media_type, data }) => ({ media_type, data })) });
+  input.value = ''; images = []; $('thumbs').replaceChildren(); grow(); renderSlash(); scrollDown(true);
+}
+$('sendBtn').onclick = doSend;
+$('stop').onclick = () => wsSend({ t: 'interrupt', id: cur });
+$('attach').onclick = () => $('file').click();
+$('file').onchange = async (e) => {
+  for (const f of [...e.target.files].slice(0, 6 - images.length)) {
+    try {
+      // Downscale so phone photos stay small on a mobile connection.
+      const bmp = await createImageBitmap(f);
+      const k = Math.min(1, 1568 / Math.max(bmp.width, bmp.height));
+      const c = h('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/jpeg', 0.85);
+      const im = { media_type: 'image/jpeg', data: url.split(',')[1], url };
+      images.push(im);
+      $('thumbs').append(h('img', { src: url, alt: 'Attached image, tap to remove', onclick: (ev) => { images = images.filter((x) => x !== im); ev.target.remove(); } }));
+    } catch { toast('Could not read that image'); }
+  }
+  e.target.value = '';
+};
+
+// ---------- sheet ----------
+function openSheet(title, ...body) { $('sheetTitle').textContent = title; $('sheetBody').replaceChildren(...body); $('sheet').classList.add('on'); }
+function closeSheet() { $('sheet').classList.remove('on'); }
+$('sheetClose').onclick = closeSheet;
+$('sheet').onclick = (e) => { if (e.target === $('sheet')) closeSheet(); };
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+let toastT;
+function toast(text) {
+  let t = $('toast');
+  if (!t) { t = h('div', { id: 'toast', role: 'alert', style: 'position:fixed;left:12px;right:12px;bottom:90px;margin:auto;max-width:480px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;z-index:20;text-align:center' }); document.body.append(t); }
+  t.textContent = text; t.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 4000);
+}
+function seg(options, value, onPick) {
+  const box = h('div', { class: 'seg' });
+  for (const [v, label] of options) {
+    box.append(h('button', { class: v === value ? 'on' : '', 'aria-pressed': String(v === value), onclick: () => {
+      for (const b of box.children) { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }
+      const b = [...box.children][options.findIndex((o) => o[0] === v)];
+      b.classList.add('on'); b.setAttribute('aria-pressed', 'true');
+      onPick(v);
+    } }, label));
+  }
+  return box;
+}
+
+// New session: folder picker
+let recentDirs = [];
+async function newSessionSheet() {
+  let path = localStorage.lastDir || '', mode = 'default';
+  const pathIn = h('input', { type: 'text', class: 'mono', 'aria-label': 'Folder path', placeholder: 'Folder path', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
+  const dirs = h('div', {});
+  const err = h('div', { class: 'err' });
+  const start = h('button', { class: 'primary', onclick: () => {
+    if (!path) return;
+    localStorage.lastDir = path;
+    wsSend({ t: 'new', cwd: path, mode });
+    closeSheet();
+  } }, 'Start session here');
+  async function go(p) {
+    err.textContent = '';
+    try {
+      const r = await api('/api/fs?path=' + encodeURIComponent(p));
+      path = r.path; pathIn.value = r.path; start.disabled = !r.path;
+      dirs.replaceChildren();
+      if (r.parent !== null) dirs.append(h('button', { class: 'dir', onclick: () => go(r.parent) }, '↑ ..'));
+      for (const d of r.dirs) dirs.append(h('button', { class: 'dir', onclick: () => go(r.roots ? d : r.path.replace(/[\\/]$/, '') + (r.path.includes('\\') ? '\\' : '/') + d) }, '📁 ' + d));
+      if (!r.dirs.length) dirs.append(h('div', { class: 'dim small', style: 'padding:10px' }, 'No sub-folders'));
+    } catch (e) { err.textContent = e.message; }
+  }
+  pathIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(pathIn.value.trim()); });
+  const recents = h('div', { class: 'chips' });
+  for (const d of recentDirs.slice(0, 8)) recents.append(h('button', { title: d, onclick: () => go(d) }, d));
+  openSheet('New session',
+    recentDirs.length ? h('div', {}, h('label', {}, 'Recent folders'), recents) : null,
+    h('div', {}, h('label', {}, 'Folder (tap to browse, or type a path and press Enter)'), pathIn),
+    err, dirs,
+    h('div', {}, h('label', {}, 'Permissions'), seg(Object.entries(MODE_LABEL), mode, (v) => { mode = v; })),
+    start);
+  await go(path).then(() => { if (err.textContent) go(''); });
+}
+$('newBtn').onclick = newSessionSheet;
+
+// Session settings
+$('cMenu').onclick = () => {
+  const m = metaInfo;
+  const models = m.models || [];
+  const sel = h('select', { 'aria-label': 'Model', onchange: (e) => wsSend({ t: 'model', id: cur, model: e.target.value }) });
+  for (const x of models) sel.append(h('option', { value: x.value, selected: x.value === m.model }, x.name));
+  openSheet('Session',
+    h('div', {}, h('label', {}, 'Folder'), h('div', { class: 'mono small', style: 'overflow-wrap:anywhere' }, m.cwd || '')),
+    h('div', {}, h('label', {}, 'Permissions'), seg((m.modes || Object.keys(MODE_LABEL)).map((v) => [v, MODE_LABEL[v] || v]), m.mode, (v) => wsSend({ t: 'mode', id: cur, mode: v }))),
+    h('div', {}, h('label', {}, 'Model'), models.length ? sel : h('div', { class: 'dim small' }, (m.model || 'Default') + ' (the model list loads after the first message)')),
+    h('button', { class: 'danger', onclick: () => { if (confirm('End this session? You can resume it later from History.')) { wsSend({ t: 'close', id: cur }); closeSheet(); } } }, 'End session'));
+};
+
+// ---------- home ----------
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+function renderList() {
+  const list = $('list');
+  list.replaceChildren();
+  if (!sessions.length) return list.append(h('div', { class: 'empty' }, 'No active sessions. Start one below, or resume from History.'));
+  for (const s of sessions) {
+    const st = s.pending ? ['ask', 'Needs approval'] : s.state === 'running' ? ['running', 'Working…'] : s.state === 'closed' ? ['closed', 'Ended'] : ['', 'Idle'];
+    list.append(h('button', { class: 'item', onclick: () => { location.hash = '#/s/' + s.id; } },
+      h('div', { class: 't' }, s.title), h('div', { class: 'p' }, s.cwd), h('span', { class: 'badge ' + st[0] }, st[1])));
+  }
+}
+async function renderHistory() {
+  const list = $('list');
+  list.replaceChildren(h('div', { class: 'empty' }, 'Loading…'));
+  try {
+    const hist = await api('/api/history');
+    recentDirs = [...new Set(hist.map((x) => x.cwd).filter(Boolean))];
+    if (tab !== 'hist') return;
+    list.replaceChildren();
+    if (!hist.length) list.append(h('div', { class: 'empty' }, 'No past sessions found on this machine.'));
+    for (const x of hist) {
+      list.append(h('button', { class: 'item', disabled: !x.cwd, onclick: () => wsSend({ t: 'new', cwd: x.cwd, resume: x.sessionId }) },
+        h('div', { class: 't' }, x.title.slice(0, 120)), h('div', { class: 'p' }, x.cwd), h('span', { class: 'badge' }, ago(x.lastModified))));
+    }
+  } catch (e) { list.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+}
+function setTab(t) {
+  tab = t;
+  $('tabLive').classList.toggle('on', t === 'live'); $('tabHist').classList.toggle('on', t === 'hist');
+  t === 'live' ? renderList() : renderHistory();
+}
+$('tabLive').onclick = () => setTab('live');
+$('tabHist').onclick = () => setTab('hist');
+$('back').onclick = () => { location.hash = '#/'; };
+$('logout').onclick = async () => { await api('/api/logout', { method: 'POST' }).catch(() => {}); showLogin(); };
+
+// ---------- routing ----------
+function route() {
+  if (!authedOk) return;
+  const m = /^#\/s\/([\w-]+)/.exec(location.hash);
+  closeSheet();
+  if (m) {
+    if (cur !== m[1]) { cur = m[1]; metaInfo = {}; resetChat(); }
+    show('chat'); updateHeader();
+    if (ws?.readyState === 1) wsSend({ t: 'open', id: cur, after: lastSeq });
+  } else { cur = null; show('home'); setTab(tab); }
+}
+addEventListener('hashchange', route);
+
+$('loginForm').onsubmit = async (e) => {
+  e.preventDefault();
+  $('loginErr').textContent = '';
+  try {
+    await api('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('pw').value }) });
+    $('pw').value = '';
+    boot();
+  } catch (err) { $('loginErr').textContent = err.message; }
+};
+async function boot() {
+  try { await api('/api/me'); } catch { return; }
+  authedOk = true;
+  connect();
+  route();
+  api('/api/history').then((hist) => { recentDirs = [...new Set(hist.map((x) => x.cwd).filter(Boolean))]; }).catch(() => {});
+}
+boot();
+</script>
+</body>
+</html>
