@@ -42,6 +42,10 @@ function authed(req) {
 let fails = 0;
 let lockedUntil = 0;
 
+// ---------- pinned history sessions (kept here, not in the browser, so every device sees them) ----------
+const PINS_FILE = path.join(ROOT, '.pins.json');
+const pins = new Set(fs.existsSync(PINS_FILE) ? JSON.parse(fs.readFileSync(PINS_FILE, 'utf8')) : []);
+
 // ---------- helpers ----------
 function send(res, code, body, headers = {}) {
   const data = typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body);
@@ -118,11 +122,18 @@ const server = http.createServer(async (req, res) => {
       catch (e) { return send(res, 400, { error: e.code === 'EPERM' || e.code === 'EACCES' ? 'No access to that folder' : 'Cannot open that folder' }); }
     }
     if (req.method === 'GET' && url.pathname === '/api/history') {
-      const list = await listSessions({ limit: 100 });
+      const list = await listSessions(); // all of them, so search reaches old sessions
       return send(res, 200, list.map((s) => ({
         sessionId: s.sessionId, title: s.customTitle || s.summary || s.firstPrompt || '(untitled)',
-        cwd: s.cwd || '', lastModified: s.lastModified,
+        cwd: s.cwd || '', lastModified: s.lastModified, pinned: pins.has(s.sessionId),
       })));
+    }
+    if (req.method === 'POST' && url.pathname === '/api/pin') {
+      const { sessionId, pinned } = await readJson(req);
+      if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return send(res, 400, { error: 'Bad session id' });
+      pins[pinned ? 'add' : 'delete'](sessionId);
+      fs.writeFileSync(PINS_FILE, JSON.stringify([...pins]));
+      return send(res, 200, { ok: true });
     }
     send(res, 404, { error: 'Not found' });
   } catch (e) {

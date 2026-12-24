@@ -26,7 +26,7 @@ button.primary { background:var(--accent); border-color:var(--accent); color:var
 button.danger { color:var(--bad); }
 button.ghost { background:none; border-color:transparent; }
 button:disabled { opacity:.5; }
-input[type=text],input[type=password],textarea,select { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-height:44px; }
+input[type=text],input[type=search],input[type=password],textarea,select { width:100%; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-height:44px; }
 :focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
 .view { display:none; height:100dvh; flex-direction:column; max-width:860px; margin:0 auto; }
 .view.on { display:flex; }
@@ -49,6 +49,10 @@ header .subt { font-size:12px; color:var(--dim); font-family:var(--mono); overfl
 .item { display:block; width:100%; text-align:left; padding:12px; margin:0 0 8px; background:var(--panel); border:1px solid var(--line); border-radius:12px; }
 .item .t { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .item .p { font-size:12px; color:var(--dim); font-family:var(--mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.search { padding:8px 12px 0; }
+.hrow { display:flex; gap:8px; margin:0 0 8px; } .hrow .item { flex:1; min-width:0; margin:0; }
+.pin { flex:none; width:48px; padding:0; filter:grayscale(1); opacity:.45; }
+.pin.on { filter:none; opacity:1; border-color:var(--accent); }
 .badge { display:inline-block; font-size:12px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--dim); margin-top:6px; }
 .badge.running { color:var(--accent); border-color:var(--accent); }
 .badge.ask { color:var(--warn); border-color:var(--warn); }
@@ -143,6 +147,7 @@ label { font-size:13px; color:var(--dim); display:block; margin-bottom:4px; }
     <button id="tabLive" class="on" role="tab">Active</button>
     <button id="tabHist" role="tab">History</button>
   </div>
+  <div class="search"><input type="search" id="search" placeholder="Search by title or folder" aria-label="Search sessions" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <div class="scroll" id="list"></div>
   <div class="bar"><button class="primary" id="newBtn">New session</button></div>
 </div>
@@ -541,36 +546,63 @@ $('cMenu').onclick = () => {
 
 // ---------- home ----------
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
+/** True when every typed word appears in the title or folder. */
+const matches = (s) => { const t = `${s.title} ${s.cwd}`.toLowerCase(); return $('search').value.toLowerCase().split(/\s+/).every((w) => t.includes(w)); };
+const noMatch = () => h('div', { class: 'empty' }, 'No sessions match your search.');
 function renderList() {
   const list = $('list');
   list.replaceChildren();
   if (!sessions.length) return list.append(h('div', { class: 'empty' }, 'No active sessions. Start one below, or resume from History.'));
-  for (const s of sessions) {
+  const found = sessions.filter(matches);
+  if (!found.length) list.append(noMatch());
+  for (const s of found) {
     const st = s.pending ? ['ask', 'Needs approval'] : s.state === 'running' ? ['running', 'Working…'] : s.state === 'closed' ? ['closed', 'Ended'] : ['', 'Idle'];
     list.append(h('button', { class: 'item', onclick: () => { location.hash = '#/s/' + s.id; } },
       h('div', { class: 't' }, s.title), h('div', { class: 'p' }, s.cwd), h('span', { class: 'badge ' + st[0] }, st[1])));
   }
 }
+const HIST_SHOWN = 100; // rows drawn at once; search still covers everything
+let hist = null;
 async function renderHistory() {
   const list = $('list');
+  hist = null;
   list.replaceChildren(h('div', { class: 'empty' }, 'Loading…'));
   try {
-    const hist = await api('/api/history');
+    hist = await api('/api/history');
     recentDirs = [...new Set(hist.map((x) => x.cwd).filter(Boolean))];
-    if (tab !== 'hist') return;
-    list.replaceChildren();
-    if (!hist.length) list.append(h('div', { class: 'empty' }, 'No past sessions found on this machine.'));
-    for (const x of hist) {
-      list.append(h('button', { class: 'item', disabled: !x.cwd, onclick: () => wsSend({ t: 'new', cwd: x.cwd, resume: x.sessionId }) },
-        h('div', { class: 't' }, x.title.slice(0, 120)), h('div', { class: 'p' }, x.cwd), h('span', { class: 'badge' }, ago(x.lastModified))));
-    }
-  } catch (e) { list.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+    if (tab === 'hist') drawHistory();
+  } catch (e) { if (tab === 'hist') list.replaceChildren(h('div', { class: 'empty' }, e.message)); }
+}
+function drawHistory() {
+  if (!hist) return; // still loading
+  const list = $('list');
+  list.replaceChildren();
+  if (!hist.length) return list.append(h('div', { class: 'empty' }, 'No past sessions found on this machine.'));
+  const found = hist.filter(matches);
+  if (!found.length) return list.append(noMatch());
+  const pinned = found.filter((x) => x.pinned), rest = found.filter((x) => !x.pinned);
+  for (const x of [...pinned, ...rest.slice(0, HIST_SHOWN)]) {
+    const label = x.pinned ? 'Unpin session' : 'Pin session to top';
+    list.append(h('div', { class: 'hrow' },
+      h('button', { class: 'item', disabled: !x.cwd, onclick: () => wsSend({ t: 'new', cwd: x.cwd, resume: x.sessionId }) },
+        h('div', { class: 't' }, x.title.slice(0, 120)), h('div', { class: 'p' }, x.cwd), h('span', { class: 'badge' }, ago(x.lastModified))),
+      h('button', { class: 'pin' + (x.pinned ? ' on' : ''), title: label, 'aria-label': label, onclick: () => togglePin(x) }, '📌')));
+  }
+  if (rest.length > HIST_SHOWN) list.append(h('div', { class: 'note' }, `Showing the latest ${HIST_SHOWN} of ${rest.length}. Search to find older ones.`));
+}
+async function togglePin(x) {
+  try {
+    await api('/api/pin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: x.sessionId, pinned: !x.pinned }) });
+    x.pinned = !x.pinned;
+    if (tab === 'hist') drawHistory();
+  } catch (e) { toast(e.message); }
 }
 function setTab(t) {
   tab = t;
   $('tabLive').classList.toggle('on', t === 'live'); $('tabHist').classList.toggle('on', t === 'hist');
   t === 'live' ? renderList() : renderHistory();
 }
+$('search').oninput = () => (tab === 'live' ? renderList() : drawHistory());
 $('tabLive').onclick = () => setTab('live');
 $('tabHist').onclick = () => setTab('hist');
 $('back').onclick = () => { location.hash = '#/'; };

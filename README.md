@@ -55,7 +55,8 @@ On the phone, use the browser's "Add to Home screen" to get an app-like icon.
 - Stop a running turn, queue more messages, attach photos, use `/` commands.
 - Switch permission mode and model mid-session.
 - Sessions keep running if the phone disconnects; reopening replays what you missed.
-- History tab resumes any past Claude Code session on this machine.
+- History tab resumes any past Claude Code session on this machine; pin the ones you want kept on top.
+- Search active and past sessions by title or folder.
 
 ## Limits
 
