@@ -16,6 +16,7 @@ const PORT = Number(process.env.PORT || 8787);
 // Set HOST=0.0.0.0 only if you want direct LAN access.
 const HOST = process.env.HOST || '127.0.0.1';
 const MODES = ['default', 'acceptEdits', 'plan', 'auto', 'bypassPermissions'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 const MAX_EVENTS = 3000; // per-session replay buffer
 const MAX_RESULT_CHARS = 20000; // tool output shown in the UI
 
@@ -128,6 +129,7 @@ const server = http.createServer(async (req, res) => {
         cwd: s.cwd || '', lastModified: s.lastModified, pinned: pins.has(s.sessionId),
       })));
     }
+    if (req.method === 'GET' && url.pathname === '/api/models') return send(res, 200, await getModels());
     if (req.method === 'POST' && url.pathname === '/api/pin') {
       const { sessionId, pinned } = await readJson(req);
       if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return send(res, 400, { error: 'Bad session id' });
@@ -165,6 +167,23 @@ function makeQueue() {
   };
 }
 
+// Model list, shared by all sessions. Every session start refreshes it.
+let models = null;
+const setModels = (list) => {
+  models = list.map((x) => ({ value: x.value, id: x.resolvedModel || x.value, name: x.displayName, efforts: x.supportedEffortLevels || [] }));
+};
+/** For the New session form: with no session yet, start Claude Code briefly just to ask. Sends no prompt. */
+let modelsLoading = null;
+function getModels() {
+  if (models) return models;
+  return modelsLoading ||= (async () => {
+    const input = makeQueue();
+    const q = query({ prompt: input, options: { cwd: os.homedir() } });
+    try { setModels(await q.supportedModels()); return models; }
+    finally { modelsLoading = null; input.end(); q.close(); }
+  })();
+}
+
 const wsSend = (ws, obj) => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); };
 const cast = (s, obj) => { for (const ws of s.subs) wsSend(ws, obj); };
 function emit(s, ev) {
@@ -181,8 +200,8 @@ function broadcastSessions() {
   for (const ws of clients) wsSend(ws, { t: 'sessions', list });
 }
 const meta = (s) => ({
-  t: 'meta', id: s.id, cwd: s.cwd, title: s.title, model: s.model, mode: s.mode,
-  models: s.models, commands: s.commands, modes: MODES,
+  t: 'meta', id: s.id, cwd: s.cwd, title: s.title, model: s.model, effort: s.effort, mode: s.mode,
+  models, commands: s.commands, modes: MODES,
 });
 function setState(s, state) {
   s.state = state;
@@ -227,12 +246,6 @@ function handle(s, m) {
         s.mode = m.permissionMode;
         s.commands = m.slash_commands || [];
         cast(s, meta(s));
-        if (!s.models) {
-          s.q.supportedModels().then((list) => {
-            s.models = list.map((x) => ({ value: x.value, name: x.displayName }));
-            cast(s, meta(s));
-          }).catch(() => {});
-        }
       } else if (m.subtype === 'status') {
         if (m.permissionMode && m.permissionMode !== s.mode) { s.mode = m.permissionMode; cast(s, meta(s)); }
         if (m.status === 'compacting') emit(s, { k: 'note', text: 'Compacting context…' });
@@ -271,8 +284,19 @@ function handle(s, m) {
         cost: m.total_cost_usd, ms: m.duration_ms, turns: m.num_turns,
       });
       setState(s, 'idle');
+      refreshApplied(s); // the turn may have been a /model or /effort command
       break;
   }
+}
+
+/** Read back the model and effort Claude Code will really use (settings, limits and model support applied). */
+async function refreshApplied(s) {
+  const q = s.q;
+  const applied = (await q.getSettings?.().catch(() => null))?.applied;
+  if (!applied || s.q !== q) return;
+  s.model = applied.model;
+  s.effort = applied.effort;
+  cast(s, meta(s));
 }
 
 function startQuery(s, resume) {
@@ -282,7 +306,8 @@ function startQuery(s, resume) {
     options: {
       cwd: s.cwd,
       resume,
-      model: s.model || undefined,
+      model: s.pickModel || undefined, // unset: the user's own Claude Code settings decide
+      effort: s.pickEffort || undefined,
       permissionMode: s.mode,
       allowDangerouslySkipPermissions: true, // lets the UI switch to bypassPermissions; default mode still asks
       includePartialMessages: true,
@@ -306,6 +331,8 @@ function startQuery(s, resume) {
     },
   });
   const q = s.q;
+  q.supportedModels().then((list) => { setModels(list); cast(s, meta(s)); }).catch(() => {});
+  refreshApplied(s);
   (async () => {
     try {
       for await (const m of q) handle(s, m);
@@ -324,16 +351,18 @@ function startQuery(s, resume) {
   })();
 }
 
-async function createSession({ cwd, model, mode, resume }) {
+async function createSession({ cwd, model, effort, mode, resume }) {
   const abs = path.resolve(String(cwd || ''));
   const st = await fsp.stat(abs).catch(() => null);
   if (!st?.isDirectory()) throw new Error('Folder does not exist');
   const s = {
     id: crypto.randomUUID(), cwd: abs, title: 'New session', state: 'idle', updated: Date.now(),
     seq: 0, events: [], live: { text: '', thinking: '' }, perms: new Map(), subs: new Set(),
-    model: typeof model === 'string' && model ? model : null,
+    pickModel: typeof model === 'string' && model ? model : null, // what the user chose
+    pickEffort: EFFORTS.includes(effort) ? effort : null,
+    model: null, effort: null, // what is in use
     mode: MODES.includes(mode) ? mode : 'default',
-    models: null, commands: [], sdkSessionId: null, stderr: '', removed: false,
+    commands: [], sdkSessionId: null, stderr: '', removed: false,
   };
   if (resume) {
     if (!/^[0-9a-f-]{36}$/i.test(resume)) throw new Error('Bad session id');
@@ -420,9 +449,18 @@ async function onMessage(ws, msg) {
       cast(s, meta(s));
       break;
     case 'model':
-      await s.q.setModel(msg.model || undefined);
-      s.model = msg.model || s.model;
+      if (typeof msg.model !== 'string' || !msg.model) break;
+      if (s.state !== 'closed') await s.q.setModel(msg.model); // closed: applies when the next message restarts it
+      s.pickModel = s.model = msg.model;
       cast(s, meta(s));
+      if (s.state !== 'closed') await refreshApplied(s);
+      break;
+    case 'effort':
+      if (!EFFORTS.includes(msg.effort)) break;
+      if (s.state !== 'closed') await s.q.applyFlagSettings({ effortLevel: msg.effort });
+      s.pickEffort = s.effort = msg.effort;
+      cast(s, meta(s));
+      if (s.state !== 'closed') await refreshApplied(s);
       break;
     case 'close':
       s.removed = true;

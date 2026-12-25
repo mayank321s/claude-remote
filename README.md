@@ -53,7 +53,7 @@ On the phone, use the browser's "Add to Home screen" to get an app-like icon.
 - Live streaming of Claude's reply, thinking, tool calls and tool output.
 - Approve / always allow / deny each tool call, and answer Claude's multiple-choice questions.
 - Stop a running turn, queue more messages, attach photos, use `/` commands.
-- Switch permission mode and model mid-session.
+- Choose the model and effort when starting a session, and switch them or the permission mode mid-session.
 - Sessions keep running if the phone disconnects; reopening replays what you missed.
 - History tab resumes any past Claude Code session on this machine; pin the ones you want kept on top.
 - Search active and past sessions by title or folder.

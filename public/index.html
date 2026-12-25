@@ -105,6 +105,7 @@ details.think .body { white-space:pre-wrap; color:var(--dim); font-size:14px; }
 #composer .row { display:flex; gap:8px; align-items:flex-end; }
 #composer textarea { resize:none; max-height:40dvh; }
 #composer button { flex:none; min-width:44px; padding:10px; }
+#cModel { min-height:32px; padding:2px 10px; margin-bottom:6px; font-size:13px; color:var(--dim); max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #thumbs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
 #thumbs img { width:52px; height:52px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
 #slash { display:flex; gap:6px; overflow-x:auto; margin-bottom:6px; }
@@ -162,6 +163,7 @@ label { font-size:13px; color:var(--dim); display:block; margin-bottom:4px; }
   <div id="conn" role="status">Reconnecting…</div>
   <div class="scroll" id="msgScroll"><div id="msgs" aria-live="polite"></div></div>
   <div id="composer">
+    <button id="cModel" hidden></button>
     <div id="slash"></div>
     <div id="thumbs"></div>
     <div class="row">
@@ -194,6 +196,9 @@ function h(tag, props, ...kids) {
   return e;
 }
 const MODE_LABEL = { default: 'Ask first', acceptEdits: 'Auto-accept edits', plan: 'Plan only', auto: 'Auto', bypassPermissions: 'Bypass all (risky)' };
+const EFFORT_LABEL = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
+/** The row for a model in use, which may be an alias (opus) or a full id (claude-opus-5-6[1m]). */
+const findModel = (list, id) => { const bare = (id || '').replace(/\[.*\]$/, ''); const rows = (list || []).filter((x) => x.value !== 'default'); return rows.find((x) => x.value === id) || rows.find((x) => x.value === bare || x.id === bare); };
 
 // ---------- markdown (escape first, then format: safe by construction) ----------
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -280,7 +285,7 @@ function onMsg(m) {
   else if (m.t === 'gone') { if (m.id === cur) location.hash = '#/'; }
   else if (m.t === 'error') toast(m.text);
   else if (m.id !== cur) return;
-  else if (m.t === 'meta') { metaInfo = m; updateHeader(); }
+  else if (m.t === 'meta') { metaInfo = m; updateHeader(); if (settingsOpen) sessionSheet(); }
   else if (m.t === 'history') {
     if (m.reset) resetChat();
     for (const ev of m.events) renderEv(ev);
@@ -422,6 +427,8 @@ function updateHeader() {
   $('cCwd').textContent = '\u200e' + (s?.cwd || metaInfo.cwd || '');
   $('cDot').className = 'dot ' + (s?.state || '');
   $('stop').hidden = s?.state !== 'running';
+  $('cModel').hidden = !metaInfo.model;
+  $('cModel').textContent = `${findModel(metaInfo.models, metaInfo.model)?.name || metaInfo.model}${metaInfo.effort ? ` · ${EFFORT_LABEL[metaInfo.effort] || metaInfo.effort} effort` : ''} ▾`;
 }
 
 // ---------- composer ----------
@@ -469,8 +476,9 @@ $('file').onchange = async (e) => {
 };
 
 // ---------- sheet ----------
-function openSheet(title, ...body) { $('sheetTitle').textContent = title; $('sheetBody').replaceChildren(...body); $('sheet').classList.add('on'); }
-function closeSheet() { $('sheet').classList.remove('on'); }
+let settingsOpen = false; // the session sheet redraws itself when the server confirms a change
+function openSheet(title, ...body) { settingsOpen = false; $('sheetTitle').textContent = title; $('sheetBody').replaceChildren(...body.filter(Boolean)); $('sheet').classList.add('on'); }
+function closeSheet() { settingsOpen = false; $('sheet').classList.remove('on'); }
 $('sheetClose').onclick = closeSheet;
 $('sheet').onclick = (e) => { if (e.target === $('sheet')) closeSheet(); };
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
@@ -497,14 +505,29 @@ function seg(options, value, onPick) {
 // New session: folder picker
 let recentDirs = [];
 async function newSessionSheet() {
-  let path = localStorage.lastDir || '', mode = 'default';
+  let path = localStorage.lastDir || '', mode = 'default', effort = '';
+  const model = h('select', { 'aria-label': 'Model', onchange: () => drawEffort() }, h('option', { value: '' }, 'Default (your Claude Code settings)'));
+  const effortBox = h('div', { hidden: true });
+  let models = [];
+  function drawEffort() {
+    const levels = models.find((x) => x.value === (model.value || 'default'))?.efforts || [];
+    if (!levels.includes(effort)) effort = '';
+    effortBox.hidden = !levels.length;
+    effortBox.replaceChildren(h('label', {}, 'Effort'), seg([['', 'Default'], ...levels.map((v) => [v, EFFORT_LABEL[v] || v])], effort, (v) => { effort = v; }));
+  }
+  // The first load can take a few seconds; the form works without waiting for it.
+  api('/api/models').then((list) => {
+    models = list;
+    model.append(...list.filter((x) => x.value !== 'default').map((x) => h('option', { value: x.value }, x.name)));
+    drawEffort();
+  }).catch(() => {});
   const pathIn = h('input', { type: 'text', class: 'mono', 'aria-label': 'Folder path', placeholder: 'Folder path', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false' });
   const dirs = h('div', {});
   const err = h('div', { class: 'err' });
   const start = h('button', { class: 'primary', onclick: () => {
     if (!path) return;
     localStorage.lastDir = path;
-    wsSend({ t: 'new', cwd: path, mode });
+    wsSend({ t: 'new', cwd: path, mode, model: model.value, effort });
     closeSheet();
   } }, 'Start session here');
   async function go(p) {
@@ -525,6 +548,7 @@ async function newSessionSheet() {
     recentDirs.length ? h('div', {}, h('label', {}, 'Recent folders'), recents) : null,
     h('div', {}, h('label', {}, 'Folder (tap to browse, or type a path and press Enter)'), pathIn),
     err, dirs,
+    h('div', {}, h('label', {}, 'Model'), model), effortBox,
     h('div', {}, h('label', {}, 'Permissions'), seg(Object.entries(MODE_LABEL), mode, (v) => { mode = v; })),
     start);
   await go(path).then(() => { if (err.textContent) go(''); });
@@ -532,17 +556,22 @@ async function newSessionSheet() {
 $('newBtn').onclick = newSessionSheet;
 
 // Session settings
-$('cMenu').onclick = () => {
+$('cMenu').onclick = $('cModel').onclick = sessionSheet;
+function sessionSheet() {
   const m = metaInfo;
-  const models = m.models || [];
+  const models = (m.models || []).filter((x) => x.value !== 'default');
+  const now = findModel(models, m.model);
   const sel = h('select', { 'aria-label': 'Model', onchange: (e) => wsSend({ t: 'model', id: cur, model: e.target.value }) });
-  for (const x of models) sel.append(h('option', { value: x.value, selected: x.value === m.model }, x.name));
+  if (!now) sel.append(h('option', { value: '', selected: true, disabled: true }, m.model || 'Choose a model'));
+  for (const x of models) sel.append(h('option', { value: x.value, selected: x === now }, x.name));
   openSheet('Session',
     h('div', {}, h('label', {}, 'Folder'), h('div', { class: 'mono small', style: 'overflow-wrap:anywhere' }, m.cwd || '')),
+    h('div', {}, h('label', {}, 'Model'), models.length ? sel : h('div', { class: 'dim small' }, (m.model || 'Default') + ' (loading the model list…)')),
+    now?.efforts?.length ? h('div', {}, h('label', {}, 'Effort'), seg(now.efforts.map((v) => [v, EFFORT_LABEL[v] || v]), m.effort, (v) => wsSend({ t: 'effort', id: cur, effort: v }))) : null,
     h('div', {}, h('label', {}, 'Permissions'), seg((m.modes || Object.keys(MODE_LABEL)).map((v) => [v, MODE_LABEL[v] || v]), m.mode, (v) => wsSend({ t: 'mode', id: cur, mode: v }))),
-    h('div', {}, h('label', {}, 'Model'), models.length ? sel : h('div', { class: 'dim small' }, (m.model || 'Default') + ' (the model list loads after the first message)')),
     h('button', { class: 'danger', onclick: () => { if (confirm('End this session? You can resume it later from History.')) { wsSend({ t: 'close', id: cur }); closeSheet(); } } }, 'End session'));
-};
+  settingsOpen = true;
+}
 
 // ---------- home ----------
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`; };
